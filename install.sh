@@ -29,7 +29,7 @@ ZIP_URL="$(
 )"
 
 if [[ -z "$ZIP_URL" ]]; then
-    ZIP_URL="https://github.com/$REPO/releases/latest/download/LOQ-Vantage-v1.0.0-macOS.zip"
+    ZIP_URL="https://github.com/$REPO/releases/latest/download/LOQ-Vantage-v1.0.1-macOS.zip"
 fi
 
 echo "==> Downloading $(basename "$ZIP_URL")..."

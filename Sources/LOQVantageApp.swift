@@ -32,8 +32,12 @@ enum SelfTestRunner {
         print("IdeaVPC Connected : \(snap.ideaVPCConnected) | SmartFan=\(snap.smartFanMode.title) (raw=\(snap.smartFanRaw.map(String.init) ?? "-")) | Conservation=\(snap.conservationMode) | RapidCharge=\(snap.rapidChargeMode) | FnLock=\(snap.fnlockMode) | TouchpadLock=\(snap.touchpadLock) | WinKeyLock=\(snap.winKeyLock)")
         print("Verified Features : \(snap.features.filter(\.available).map(\.name).joined(separator: ", "))")
 
-        // Safe idempotent hardware write tests (re-apply current state so nothing on user's system changes!)
+        // Safe idempotent hardware write tests (verify exact firmware readback for EVERY property!)
         print("--- Safe Idempotent Zero-Sudo Firmware Write Tests ---")
+        let fanTarget: ThermalMode = (snap.smartFanMode == .quiet || snap.smartFanMode == .balanced || snap.smartFanMode == .performance) ? snap.smartFanMode : .balanced
+        let sfRes = bridge.setSmartFanMode(fanTarget)
+        print("SmartFanMode(\(fanTarget.title))     -> ok=\(sfRes.success) status=\(sfRes.statusHex) msg=\(sfRes.message)")
+
         let cRes = bridge.setConservationMode(snap.conservationMode)
         print("ConservationMode(\(snap.conservationMode)) -> ok=\(cRes.success) status=\(cRes.statusHex) msg=\(cRes.message)")
 
@@ -46,7 +50,7 @@ enum SelfTestRunner {
         let tRes = bridge.setTouchpadLock(snap.touchpadLock)
         print("TouchpadLock(\(snap.touchpadLock))   -> ok=\(tRes.success) status=\(tRes.statusHex) msg=\(tRes.message)")
 
-        let allOk = snap.ideaVPCConnected && cRes.success && fRes.success && wRes.success && tRes.success && snap.sampleLatencyMs < 25.0
+        let allOk = snap.ideaVPCConnected && sfRes.success && cRes.success && fRes.success && wRes.success && tRes.success && snap.sampleLatencyMs < 25.0
         print("=== RESULT: \(allOk ? "PASS" : "FAIL") ===")
         return allOk ? 0 : 1
     }

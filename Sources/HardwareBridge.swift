@@ -769,99 +769,81 @@ final class HardwareBridge {
 
     // MARK: Zero-Sudo Verified IdeaVPC Hardware Writes
 
-    /// Sends a typed ControlRequest to IdeaVPC using explicit CoreFoundation types
-    /// (ReYogaSMC strictly requires CFNumber for SmartFanMode/TouchpadLock/WinKeyLock
-    /// and CFBoolean for ConservationMode/RapidChargeMode!)
-    private func sendIdeaVPCControlRequest(property: String, cfValue: CFTypeRef) -> ControlWriteResult {
+    /// Sends a strongly-typed direct property write to IdeaVPC and verifies firmware readback.
+    /// Direct top-level dictionary is handled uniformly by IdeaVPC (which auto-populates
+    /// LastControlResult with Actual/Requested/Code="confirmed") and ReYogaVPC (FnlockMode).
+    /// ReYogaSMC strictly requires CFNumber for SmartFanMode/TouchpadLock/WinKeyLock
+    /// and CFBoolean for ConservationMode/RapidChargeMode/FnlockMode.
+    private func sendIdeaVPCProperty(property: String, cfValue: CFTypeRef) -> ControlWriteResult {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IdeaVPC"))
         guard service != 0 else {
             return ControlWriteResult(success: false, property: property, statusHex: "N/A", message: "IdeaVPC driver not found")
         }
         defer { IOObjectRelease(service) }
 
-        requestCounter &+= 1
-        var reqID = Int32(requestCounter)
-        let cfReqID = CFNumberCreate(kCFAllocatorDefault, .sInt32Type, &reqID)!
+        let dict = NSMutableDictionary(capacity: 1)
+        dict[property as NSString] = cfValue as AnyObject
 
-        let inner = NSMutableDictionary(capacity: 3)
-        inner["Property"] = property as NSString
-        inner["RequestID"] = cfReqID as AnyObject
-        inner["Value"] = cfValue as AnyObject
-
-        let outer = NSMutableDictionary(capacity: 1)
-        outer["ControlRequest"] = inner
-
-        let kr = IORegistryEntrySetCFProperties(service, outer as CFDictionary)
+        let kr = IORegistryEntrySetCFProperties(service, dict as CFDictionary)
         guard kr == kIOReturnSuccess else {
             let hex = String(format: "0x%08x", UInt32(bitPattern: kr))
             return ControlWriteResult(success: false, property: property, statusHex: hex, message: "IOKit write failed (\(hex))")
         }
 
-        // Read back LastControlResult to confirm EC/WMI firmware accepted it
-        if let lastRes = IORegistryEntryCreateCFProperty(service, "LastControlResult" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any] {
-            let st = (lastRes["Status"] as? NSNumber)?.int32Value ?? 0
+        // Verify LastControlResult matches THIS exact property (never trust stale results!)
+        if let lastRes = IORegistryEntryCreateCFProperty(service, "LastControlResult" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any],
+           let resProp = lastRes["Property"] as? String,
+           resProp == property {
+            let st = (lastRes["Status"] as? NSNumber)?.int32Value ?? -1
+            let code = (lastRes["Code"] as? String) ?? ""
             let reason = (lastRes["Reason"] as? String) ?? ""
             let hex = String(format: "0x%x", UInt32(bitPattern: st))
             if st == 0 {
-                return ControlWriteResult(success: true, property: property, statusHex: hex, message: "Applied via firmware")
+                let msg = reason.isEmpty ? (code.isEmpty ? "Confirmed" : code) : reason
+                return ControlWriteResult(success: true, property: property, statusHex: hex, message: msg)
             } else {
                 let detail = reason.isEmpty ? "Firmware returned \(hex)" : reason
                 return ControlWriteResult(success: false, property: property, statusHex: hex, message: detail)
             }
         }
 
-        return ControlWriteResult(success: true, property: property, statusHex: "0x0", message: "Applied")
+        return ControlWriteResult(success: false, property: property, statusHex: "0xe00002c2", message: "No firmware readback for \(property)")
     }
 
     func setSmartFanMode(_ mode: ThermalMode) -> ControlWriteResult {
         guard mode == .quiet || mode == .balanced || mode == .performance else {
-            return ControlWriteResult(success: false, property: "SmartFanMode", statusHex: "0xe00002c2", message: "Only Quiet/Balanced/Performance supported")
+            return ControlWriteResult(success: false, property: "SmartFanMode", statusHex: "0xe00002c2", message: "Only Quiet/Balanced/Performance supported via WMI 0x2C")
         }
         var v = Int32(mode.rawValue)
         let cfNum = CFNumberCreate(kCFAllocatorDefault, .sInt32Type, &v)!
-        return sendIdeaVPCControlRequest(property: "SmartFanMode", cfValue: cfNum)
+        return sendIdeaVPCProperty(property: "SmartFanMode", cfValue: cfNum)
     }
 
     func setConservationMode(_ enabled: Bool) -> ControlWriteResult {
         let cfBool: CFBoolean = enabled ? kCFBooleanTrue : kCFBooleanFalse
-        return sendIdeaVPCControlRequest(property: "ConservationMode", cfValue: cfBool)
+        return sendIdeaVPCProperty(property: "ConservationMode", cfValue: cfBool)
     }
 
     func setRapidChargeMode(_ enabled: Bool) -> ControlWriteResult {
         let cfBool: CFBoolean = enabled ? kCFBooleanTrue : kCFBooleanFalse
-        return sendIdeaVPCControlRequest(property: "RapidChargeMode", cfValue: cfBool)
+        return sendIdeaVPCProperty(property: "RapidChargeMode", cfValue: cfBool)
     }
 
     func setWinKeyLock(_ enabled: Bool) -> ControlWriteResult {
         var v: Int32 = enabled ? 1 : 0
         let cfNum = CFNumberCreate(kCFAllocatorDefault, .sInt32Type, &v)!
-        return sendIdeaVPCControlRequest(property: "WinKeyLock", cfValue: cfNum)
+        return sendIdeaVPCProperty(property: "WinKeyLock", cfValue: cfNum)
     }
 
     func setTouchpadLock(_ enabled: Bool) -> ControlWriteResult {
         var v: Int32 = enabled ? 1 : 0
         let cfNum = CFNumberCreate(kCFAllocatorDefault, .sInt32Type, &v)!
-        return sendIdeaVPCControlRequest(property: "TouchpadLock", cfValue: cfNum)
+        return sendIdeaVPCProperty(property: "TouchpadLock", cfValue: cfNum)
     }
 
-    /// FnlockMode is handled directly by superclass ReYogaVPC::setProperties with CFBoolean
     func setFnlockMode(_ enabled: Bool) -> ControlWriteResult {
-        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IdeaVPC"))
-        guard service != 0 else {
-            return ControlWriteResult(success: false, property: "FnlockMode", statusHex: "N/A", message: "IdeaVPC driver not found")
-        }
-        defer { IOObjectRelease(service) }
-
         let cfBool: CFBoolean = enabled ? kCFBooleanTrue : kCFBooleanFalse
-        let dict = NSMutableDictionary(capacity: 1)
-        dict["FnlockMode"] = cfBool as AnyObject
-
-        let kr = IORegistryEntrySetCFProperties(service, dict as CFDictionary)
-        if kr == kIOReturnSuccess {
-            return ControlWriteResult(success: true, property: "FnlockMode", statusHex: "0x0", message: "Applied via ACPI")
-        }
-        let hex = String(format: "0x%08x", UInt32(bitPattern: kr))
-        return ControlWriteResult(success: false, property: "FnlockMode", statusHex: hex, message: "ACPI write failed (\(hex))")
+        return sendIdeaVPCProperty(property: "FnlockMode", cfValue: cfBool)
     }
 
     @discardableResult
