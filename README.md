@@ -37,12 +37,23 @@ Never spawns `ioreg` or `pmset` (which hold IORegistry locks and cause micro-stu
 
 ---
 
-## Install or Build from Source
+## Install
 
-### Option 1: Download Prebuilt App
-Download `LOQ-Vantage-v1.0.0-macOS.zip` from the [Releases](../../releases) page, unzip, and move **LOQ Vantage.app** into `/Applications`.
+### One-Line Install (Recommended)
+Downloads the latest release, installs **LOQ Vantage.app** into `/Applications`, clears Gatekeeper quarantine, and launches it:
+```zsh
+curl -fsSL https://raw.githubusercontent.com/xnpty/LOQ-Vantage/main/install.sh | zsh
+```
 
-### Option 2: Build Locally (Zero Dependencies — Swift & macOS SDK Only)
+Uninstall in one line:
+```zsh
+curl -fsSL https://raw.githubusercontent.com/xnpty/LOQ-Vantage/main/install.sh | zsh -s -- --uninstall
+```
+
+### Manual Download
+Download `LOQ-Vantage-v1.0.0-macOS.zip` from the [Releases](../../releases) page, unzip, and drag **LOQ Vantage.app** into `/Applications`.
+
+### Build from Source (Zero Dependencies — Swift & macOS SDK Only)
 ```zsh
 git clone https://github.com/xnpty/LOQ-Vantage.git
 cd LOQ-Vantage
