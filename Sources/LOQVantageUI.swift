@@ -640,13 +640,20 @@ struct LOQVantageMainView: View {
                     hairline
                 } else {
                     HStack(spacing: 8) {
-                        Image(systemName: "bolt.circle")
+                        Image(systemName: snap.ideaVPCDriverBundle == "com.xnpty.LOQVantageSMC" ? "checkmark.circle" : "bolt.circle")
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
-                        Text(l.t(
-                            "CPU PL1/PL2 Watt sliders & EC 255 unlock after rebooting with LOQVantageSMC.kext + -reycpupower.",
-                            "Thanh chỉnh công suất CPU PL1/PL2 (Watt) & đèn tím EC 255 sẽ tự mở khóa sau khi khởi động lại với LOQVantageSMC.kext + -reycpupower."
-                        ))
+                        Text(
+                            snap.ideaVPCDriverBundle == "com.xnpty.LOQVantageSMC"
+                            ? l.t(
+                                "LOQVantageSMC active — EC 255 Purple LED switching unlocked. (PL1/PL2 WMI sliders appear automatically on supported Legion/LOQ BIOS.)",
+                                "Đã kích hoạt LOQVantageSMC — đổi thẳng đèn tím EC 255 không cần Fn+Q. (Thanh chỉnh PL1/PL2 Watt tự hiện nếu BIOS công bố dải WMI CPU.)"
+                            )
+                            : l.t(
+                                "Install LOQVantageSMC.kext (--with-kext) & reboot to unlock direct EC 255 Purple LED Custom Mode.",
+                                "Cài LOQVantageSMC.kext (--with-kext) và khởi động lại để mở khóa đổi thẳng đèn tím EC 255."
+                            )
+                        )
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     }

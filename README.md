@@ -39,13 +39,18 @@ Never spawns `ioreg` or `pmset` (which hold IORegistry locks and cause micro-stu
 
 ## Install
 
-### One-Line Install (Recommended)
-Downloads the latest release, installs **LOQ Vantage.app** into `/Applications`, clears Gatekeeper quarantine, and launches it:
+### One-Line Full Install (App + `LOQVantageSMC.kext` + `-reycpupower`)
+Downloads the latest app & kext, backs up your OpenCore `config.plist`, installs `LOQVantageSMC.kext` into `EFI/OC/Kexts`, enables `-reycpupower`, validates with `plutil -lint`, and installs **LOQ Vantage.app** into `/Applications`:
+```zsh
+curl -fsSL https://raw.githubusercontent.com/xnpty/LOQ-Vantage/main/install.sh | zsh -s -- --with-kext
+```
+
+### One-Line App-Only Install (Does Not Touch EFI)
 ```zsh
 curl -fsSL https://raw.githubusercontent.com/xnpty/LOQ-Vantage/main/install.sh | zsh
 ```
 
-Uninstall in one line:
+Uninstall app in one line:
 ```zsh
 curl -fsSL https://raw.githubusercontent.com/xnpty/LOQ-Vantage/main/install.sh | zsh -s -- --uninstall
 ```
