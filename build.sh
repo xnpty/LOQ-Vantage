@@ -24,6 +24,7 @@ swiftc \
     -framework CoreGraphics \
     -framework Combine \
     "$ROOT/Sources/HardwareBridge.swift" \
+    "$ROOT/Sources/Localization.swift" \
     "$ROOT/Sources/TelemetryStore.swift" \
     "$ROOT/Sources/LOQVantageUI.swift" \
     "$ROOT/Sources/LOQVantageApp.swift" \

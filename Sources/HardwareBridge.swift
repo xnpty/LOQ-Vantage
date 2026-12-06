@@ -71,6 +71,12 @@ struct ControlWriteResult: Sendable {
     let message: String
 }
 
+struct PowerLimitRange: Equatable, Sendable {
+    let min: Int
+    let max: Int
+    let step: Int
+}
+
 struct TelemetrySnapshot: Sendable {
     let timestamp: Date
     let sampleLatencyMs: Double
@@ -140,6 +146,15 @@ struct TelemetrySnapshot: Sendable {
     let lastControlStatus: Int?
     let lastControlReason: String?
     let features: [FeatureCapability]
+
+    // WMI CPU Power Limits (ReYogaSMC / LOQVantageSMC with -reycpupower)
+    let cpuPowerAccessEnabled: Bool
+    let cpuPowerModified: Bool
+    let cpuSustainedPowerW: Int?
+    let cpuBoostPowerW: Int?
+    let cpuSustainedRange: PowerLimitRange?
+    let cpuBoostRange: PowerLimitRange?
+    let ideaVPCDriverBundle: String?
 
     // Display
     let displayWidth: Int
@@ -212,6 +227,13 @@ struct TelemetrySnapshot: Sendable {
         lastControlStatus: nil,
         lastControlReason: nil,
         features: [],
+        cpuPowerAccessEnabled: false,
+        cpuPowerModified: false,
+        cpuSustainedPowerW: nil,
+        cpuBoostPowerW: nil,
+        cpuSustainedRange: nil,
+        cpuBoostRange: nil,
+        ideaVPCDriverBundle: nil,
         displayWidth: 1920,
         displayHeight: 1080,
         displayRefreshHz: 144,
@@ -678,6 +700,25 @@ final class HardwareBridge {
         let lastStatus = (lastRes?["Status"] as? NSNumber)?.intValue
         let lastReason = lastRes?["Reason"] as? String
 
+        // WMI CPU Power Limits (-reycpupower)
+        let cpuPowerAccess = (vpcProps?["CPUPowerAccessEnabled"] as? Bool) ?? false
+        let cpuPowerModified = (vpcProps?["CPUPowerModified"] as? Bool) ?? false
+        let cpuSustainedW = (vpcProps?["CPUSustainedPower"] as? NSNumber)?.intValue
+        let cpuBoostW = (vpcProps?["CPUBoostPower"] as? NSNumber)?.intValue
+        let rangesDict = vpcProps?["PowerLimitRanges"] as? [String: [String: Any]]
+        func parseRange(_ key: String) -> PowerLimitRange? {
+            guard let d = rangesDict?[key],
+                  let mn = (d["Min"] as? NSNumber)?.intValue,
+                  let mx = (d["Max"] as? NSNumber)?.intValue,
+                  mx > mn else { return nil }
+            let st = max(1, (d["Step"] as? NSNumber)?.intValue ?? 1)
+            return PowerLimitRange(min: mn, max: mx, step: st)
+        }
+        let sustainedRange = parseRange("CPUSustainedPower")
+        let boostRange = parseRange("CPUBoostPower")
+        let driverBundle = (vpcProps?["CFBundleIdentifierKernel"] as? String)
+            ?? (vpcProps?["CFBundleIdentifier"] as? String)
+
         var features: [FeatureCapability] = []
         if let fdict = vpcProps?["FeatureStatus"] as? [String: [String: Any]] {
             for (k, v) in fdict {
@@ -756,6 +797,13 @@ final class HardwareBridge {
             lastControlStatus: lastStatus,
             lastControlReason: lastReason,
             features: features,
+            cpuPowerAccessEnabled: cpuPowerAccess,
+            cpuPowerModified: cpuPowerModified,
+            cpuSustainedPowerW: cpuSustainedW,
+            cpuBoostPowerW: cpuBoostW,
+            cpuSustainedRange: sustainedRange,
+            cpuBoostRange: boostRange,
+            ideaVPCDriverBundle: driverBundle,
             displayWidth: disp.width,
             displayHeight: disp.height,
             displayRefreshHz: disp.refreshHz,
@@ -811,12 +859,28 @@ final class HardwareBridge {
     }
 
     func setSmartFanMode(_ mode: ThermalMode) -> ControlWriteResult {
-        guard mode == .quiet || mode == .balanced || mode == .performance else {
-            return ControlWriteResult(success: false, property: "SmartFanMode", statusHex: "0xe00002c2", message: "Only Quiet/Balanced/Performance supported via WMI 0x2C")
-        }
         var v = Int32(mode.rawValue)
         let cfNum = CFNumberCreate(kCFAllocatorDefault, .sInt32Type, &v)!
         return sendIdeaVPCProperty(property: "SmartFanMode", cfValue: cfNum)
+    }
+
+    func setCPUSustainedPower(_ watts: Int) -> ControlWriteResult {
+        var v = Int32(watts)
+        let cfNum = CFNumberCreate(kCFAllocatorDefault, .sInt32Type, &v)!
+        return sendIdeaVPCProperty(property: "CPUSustainedPower", cfValue: cfNum)
+    }
+
+    func setCPUBoostPower(_ watts: Int) -> ControlWriteResult {
+        var v = Int32(watts)
+        let cfNum = CFNumberCreate(kCFAllocatorDefault, .sInt32Type, &v)!
+        return sendIdeaVPCProperty(property: "CPUBoostPower", cfValue: cfNum)
+    }
+
+    func resetCPUPowerLimits() -> ControlWriteResult {
+        // ReYogaSMC / LOQVantageSMC strictly requires CFNumber(0) for CPUPowerReset
+        var v: Int32 = 0
+        let cfNum = CFNumberCreate(kCFAllocatorDefault, .sInt32Type, &v)!
+        return sendIdeaVPCProperty(property: "CPUPowerReset", cfValue: cfNum)
     }
 
     func setConservationMode(_ enabled: Bool) -> ControlWriteResult {

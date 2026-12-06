@@ -24,12 +24,12 @@ trap cleanup EXIT
 echo "==> Finding latest LOQ Vantage release from github.com/$REPO..."
 ZIP_URL="$(
     curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
-        | grep -Eo 'https://github\.com/[^"]+/releases/download/[^"]+\.zip' \
+        | grep -Eo 'https://github\.com/[^"]+/releases/download/[^"]+/LOQ-Vantage-[^"]+-macOS\.zip' \
         | head -n 1 || true
 )"
 
 if [[ -z "$ZIP_URL" ]]; then
-    ZIP_URL="https://github.com/$REPO/releases/latest/download/LOQ-Vantage-v1.0.1-macOS.zip"
+    ZIP_URL="https://github.com/$REPO/releases/latest/download/LOQ-Vantage-v1.1.0-macOS.zip"
 fi
 
 echo "==> Downloading $(basename "$ZIP_URL")..."

@@ -8,14 +8,15 @@ Designed to feel like a built-in macOS utility — zero Electron, zero root/sudo
 
 ## Features
 
-### Zero-Sudo Hardware Controls (Direct `IdeaVPC` / `ReYogaSMC` IOKit)
+### Zero-Sudo Hardware Controls (Direct `IdeaVPC` / `LOQVantageSMC` IOKit)
 All writes use strongly typed CoreFoundation properties (`CFNumber` / `CFBoolean`) directly against `IdeaVPC` and verify firmware readback via `LastControlResult`:
 - **Thermal & Fan Modes (`WMI GameZone 0x2C`):**
-  - **Quiet** (`1`), **Balanced** (`2`), **Performance** (`3`), plus **Custom** user profiles.
-  - Detects hardware **EC Custom (`255`)** toggled via `Fn + Q` and lets you build a saved **Custom Profile** (Fan Curve Base, Battery Charging Policy, Input Locks, Target Display Brightness) with 1-click **Use Current** / **Apply Custom**.
+  - **Quiet** (`1`), **Balanced** (`2`), **Performance** (`3`), and **Custom** (`255` / `0xFF`, purple LED) directly from the app or Menu Bar when using `LOQVantageSMC.kext`.
+  - **Real CPU Power Limits (PL1 Sustained / PL2 Boost Watts + Reset):** Unlocks native Watt sliders inside **Custom Mode** when booted with `-reycpupower`.
 - **Battery Conservation Mode (80% Charge Limit)** & **Rapid Charge** with automatic mutual-exclusion handling matching Lenovo EC behavior.
 - **Fn-Lock** (`ACPI VPC`), **Hardware Touchpad Lock** (`WMI 0x19`), and **Gaming Win / Command Key Lock** (`WMI 0x16`).
 - **Native Panel Brightness Slider** via `DisplayServices` (`nvrmacpibl=1`).
+- **Live Bilingual UI (`English` / `Tiếng Việt`):** Instant 1-click language switch in the sidebar.
 
 ### Zero-Stutter Telemetry Engine (~1.4 ms / sample, 0 subprocesses)
 Never spawns `ioreg` or `pmset` (which hold IORegistry locks and cause micro-stutter on high-refresh 144 Hz panels):
@@ -29,11 +30,10 @@ Never spawns `ioreg` or `pmset` (which hold IORegistry locks and cause micro-stu
 ## Requirements
 
 - **macOS 15.0+** (tested on **macOS Tahoe 26.7.1**)
-- [**ReYogaSMC**](https://github.com/zhen-zen/YogaSMC) (`IdeaVPC` + `IdeaWMIGameZone`) loaded for Lenovo EC/WMI hardware controls
+- **`LOQVantageSMC.kext`** (included in `Kext/` & Releases — patched fork of [ReYogaSMC](https://github.com/zhen-zen/YogaSMC) adding `SmartFanMode = 0xFF` Custom Purple LED support) or stock `ReYogaSMC.kext`
+- Add **`-reycpupower`** to OpenCore `boot-args` to unlock **CPU PL1 / PL2 Watt** sliders in Custom Mode
 - **VirtualSMC** (`AppleSMC` + `SMCBatteryManager` + `SMCProcessor`) for CPU/battery sensors
 - Optional: **HighDelay NVRM / NVAccel** for NVIDIA GPU telemetry and **IntelSpeedShiftEPP** for hybrid P/E EPP telemetry
-
-> **Note on Firmware EC Custom (`255`):** `ReYogaSMC 2.2.1` validates `SmartFanMode` writes to `1` (Quiet), `2` (Balanced), and `3` (Performance). To enter Lenovo's purple-LED firmware EC Custom (`255`) mode directly, press `Fn + Q` on the keyboard — LOQ Vantage detects `EC 255` live and preserves it when `Fan Curve Base` is set to `EC 255`.
 
 ---
 

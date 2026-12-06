@@ -52,6 +52,11 @@ final class TelemetryStore: ObservableObject {
     @Published private(set) var cpuLoadHistory: [Double] = []
 
     @Published var brightnessSlider: Double = 1.0
+    @Published var language: AppLanguage = AppLanguage.load() {
+        didSet { language.save() }
+    }
+    @Published var pl1SliderW: Double = 45.0
+    @Published var pl2SliderW: Double = 80.0
     @Published var customProfile: CustomProfile = CustomProfile.load() {
         didSet { customProfile.save() }
     }
@@ -62,6 +67,9 @@ final class TelemetryStore: ObservableObject {
     @Published var toastIsError: Bool = false
 
     private var hasInitializedMode = false
+    private var isDraggingPower = false
+
+    var l10n: L10n { L10n(lang: language) }
 
     private let bridge = HardwareBridge()
     private let workerQueue = DispatchQueue(label: "com.loqvantage.telemetry", qos: .utility)
@@ -129,6 +137,10 @@ final class TelemetryStore: ObservableObject {
         if !isDraggingBrightness, let b = snap.displayBrightness {
             self.brightnessSlider = b
         }
+        if !isDraggingPower {
+            if let s = snap.cpuSustainedPowerW { self.pl1SliderW = Double(s) }
+            if let b = snap.cpuBoostPowerW { self.pl2SliderW = Double(b) }
+        }
         if let t = snap.cpuPackageTempC { appendHistory(&cpuTempHistory, value: t) }
         if let gt = snap.gpuTempC { appendHistory(&gpuTempHistory, value: gt) }
         if let w = snap.cpuPackageWatts { appendHistory(&cpuPowerHistory, value: w) }
@@ -168,10 +180,85 @@ final class TelemetryStore: ObservableObject {
     func selectThermalMode(_ mode: ThermalMode) {
         if mode == .custom {
             isCustomSelected = true
+            // Try switching EC directly to 255 (Purple LED Custom via LOQVantageSMC.kext)
+            if snapshot.smartFanRaw != 255 {
+                setThermalMode(.custom, silentUnsupported: true)
+            }
             return
         }
         isCustomSelected = false
         setThermalMode(mode)
+    }
+
+    func setPowerSlidersDragging(_ dragging: Bool) {
+        isDraggingPower = dragging
+    }
+
+    func applyCPUPowerLimits() {
+        let key = "CPUPower"
+        guard !busyControls.contains(key) else { return }
+        busyControls.insert(key)
+
+        let snapNow = snapshot
+        let pl1Target: Int? = snapNow.cpuSustainedRange.map { r in
+            let raw = Int(pl1SliderW.rounded())
+            let clamped = max(r.min, min(r.max, raw))
+            return r.min + ((clamped - r.min) / r.step) * r.step
+        }
+        let pl2Target: Int? = snapNow.cpuBoostRange.map { r in
+            let raw = Int(pl2SliderW.rounded())
+            let clamped = max(r.min, min(r.max, raw))
+            return r.min + ((clamped - r.min) / r.step) * r.step
+        }
+
+        workerQueue.async { [weak self] in
+            guard let self else { return }
+            var errs: [String] = []
+            if let pl1 = pl1Target {
+                let r = self.bridge.setCPUSustainedPower(pl1)
+                if !r.success { errs.append("PL1: \(r.message)") }
+            }
+            if let pl2 = pl2Target {
+                let r = self.bridge.setCPUBoostPower(pl2)
+                if !r.success { errs.append("PL2: \(r.message)") }
+            }
+            let snap = self.bridge.readSnapshot()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.busyControls.remove(key)
+                self.isDraggingPower = false
+                self.ingest(snap)
+                if errs.isEmpty {
+                    let s1 = snap.cpuSustainedPowerW.map { "\($0)W" } ?? "--"
+                    let s2 = snap.cpuBoostPowerW.map { "\($0)W" } ?? "--"
+                    self.showToast(self.l10n.t("CPU Power → PL1 \(s1) / PL2 \(s2)", "Công suất CPU → PL1 \(s1) / PL2 \(s2)"))
+                } else {
+                    self.showToast(errs.first ?? "CPU Power error", isError: true)
+                }
+            }
+        }
+    }
+
+    func resetCPUPowerLimits() {
+        let key = "CPUPower"
+        guard !busyControls.contains(key) else { return }
+        busyControls.insert(key)
+        workerQueue.async { [weak self] in
+            guard let self else { return }
+            let r = self.bridge.resetCPUPowerLimits()
+            let snap = self.bridge.readSnapshot()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.busyControls.remove(key)
+                self.isDraggingPower = false
+                self.ingest(snap)
+                if r.success {
+                    self.showToast(self.l10n.t("CPU power limits restored to defaults", "Đã khôi phục công suất CPU mặc định"))
+                } else {
+                    self.showToast("Reset: \(r.message)", isError: true)
+                }
+            }
+        }
     }
 
     func captureCurrentIntoCustom() {
@@ -192,7 +279,7 @@ final class TelemetryStore: ObservableObject {
             p.targetBrightness = b
         }
         customProfile = p
-        showToast("Captured current hardware state into Custom")
+        showToast(l10n.t("Captured current hardware state into Custom", "Đã lưu trạng thái phần cứng hiện tại vào Custom"))
     }
 
     func applyCustomProfile() {
@@ -206,11 +293,14 @@ final class TelemetryStore: ObservableObject {
             guard let self else { return }
             var errors: [String] = []
 
-            // 1. Base fan curve (1/2/3 via WMI 0x2C; 255 keeps hardware EC Custom)
-            if let baseMode = ThermalMode(rawValue: profile.baseThermalRaw),
-               baseMode == .quiet || baseMode == .balanced || baseMode == .performance {
+            // 1. Base fan curve (supports 1/2/3 AND 255 with LOQVantageSMC.kext!)
+            if let baseMode = ThermalMode(rawValue: profile.baseThermalRaw) {
                 let r = self.bridge.setSmartFanMode(baseMode)
-                if !r.success { errors.append("Fan: \(r.message)") }
+                if !r.success && baseMode != .custom {
+                    errors.append("Fan: \(r.message)")
+                } else if !r.success && baseMode == .custom && self.bridge.readSnapshot().smartFanRaw != 255 {
+                    errors.append("EC 255: Reboot with LOQVantageSMC.kext or press Fn+Q")
+                }
             }
 
             // 2. Battery charge policy (respects Lenovo EC mutual exclusion)
@@ -250,7 +340,7 @@ final class TelemetryStore: ObservableObject {
                 self.busyControls.remove(key)
                 self.ingest(snap)
                 if errors.isEmpty {
-                    self.showToast("Custom Profile applied")
+                    self.showToast(self.l10n.t("Custom Profile applied", "Đã áp dụng cấu hình Tùy chỉnh"))
                 } else {
                     self.showToast(errors.first ?? "Partial apply", isError: true)
                 }
@@ -258,7 +348,7 @@ final class TelemetryStore: ObservableObject {
         }
     }
 
-    func setThermalMode(_ mode: ThermalMode) {
+    func setThermalMode(_ mode: ThermalMode, silentUnsupported: Bool = false) {
         let key = "SmartFanMode"
         guard !busyControls.contains(key) else { return }
         busyControls.insert(key)
@@ -271,7 +361,13 @@ final class TelemetryStore: ObservableObject {
                 self.busyControls.remove(key)
                 self.ingest(snap)
                 if res.success {
-                    self.showToast("Thermal Mode → \(mode.title) (\(res.statusHex))")
+                    self.showToast("\(self.l10n.t("Thermal Mode", "Chế độ nhiệt")) → \(self.l10n.modeTitle(mode))")
+                } else if silentUnsupported && mode == .custom {
+                    self.showToast(
+                        self.l10n.t("EC 255 requires LOQVantageSMC.kext (reboot) or Fn+Q",
+                                    "Đèn tím EC 255 cần khởi động lại với LOQVantageSMC.kext (hoặc bấm Fn+Q)"),
+                        isError: true
+                    )
                 } else {
                     self.showToast("SmartFanMode: \(res.message)", isError: true)
                 }

@@ -21,7 +21,7 @@ enum VantageTab: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - Restrained Thermal Mode Indicators (Apple-Style Subtle Dots Only)
+// MARK: - Restrained Thermal Mode Indicators (Matches Lenovo LOQ Power LED)
 
 extension ThermalMode {
     var dotColor: Color {
@@ -137,6 +137,7 @@ struct MinimalSparklineCard: View {
     let values: [Double]
     let minBound: Double
     let maxBound: Double
+    var samplingLabel: String = "Sampling..."
     var lineTint: Color = Color(nsColor: .controlAccentColor)
 
     var body: some View {
@@ -205,7 +206,7 @@ struct MinimalSparklineCard: View {
                             }
                             .stroke(lineTint, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                         } else {
-                            Text("Sampling...")
+                            Text(samplingLabel)
                                 .font(.system(size: 11))
                                 .foregroundStyle(.tertiary)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -227,13 +228,14 @@ struct MinimalSparklineCard: View {
     }
 }
 
-// MARK: - Main Native macOS Tahoe Dashboard (Sidebar + Clean Detail Pane)
+// MARK: - Main Native macOS Dashboard (Sidebar + Clean Detail Pane)
 
 struct LOQVantageMainView: View {
     @ObservedObject var store: TelemetryStore
     @State private var selectedTab: VantageTab = .overview
 
     private var snap: TelemetrySnapshot { store.snapshot }
+    private var l: L10n { store.l10n }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -291,7 +293,7 @@ struct LOQVantageMainView: View {
             }
             .animation(.easeOut(duration: 0.2), value: store.toastMessage)
         }
-        .frame(minWidth: 860, minHeight: 600)
+        .frame(minWidth: 880, minHeight: 620)
     }
 
     // MARK: Native Translucent Sidebar
@@ -302,7 +304,6 @@ struct LOQVantageMainView: View {
                 .ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 0) {
-                // Space for window traffic lights
                 Spacer().frame(height: 38)
 
                 // Minimal Hardware Header
@@ -339,7 +340,7 @@ struct LOQVantageMainView: View {
                                     .font(.system(size: 13, weight: .medium))
                                     .frame(width: 18)
                                     .foregroundStyle(selected ? Color.primary : Color.secondary)
-                                Text(tab.rawValue)
+                                Text(l.tabTitle(tab))
                                     .font(.system(size: 13, weight: selected ? .semibold : .regular))
                                     .foregroundStyle(selected ? Color.primary : Color.secondary)
                                 Spacer()
@@ -359,15 +360,47 @@ struct LOQVantageMainView: View {
 
                 Spacer()
 
-                // Quiet Hardware Status Footer inside Sidebar
-                VStack(alignment: .leading, spacing: 8) {
+                // Quiet Hardware Status + Language Switcher inside Sidebar
+                VStack(alignment: .leading, spacing: 9) {
                     Divider().opacity(0.3)
+
+                    // EN / VI Language Segmented Pill
+                    HStack(spacing: 4) {
+                        Image(systemName: "globe")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        Text(l.t("Language", "Ngôn ngữ"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        HStack(spacing: 2) {
+                            ForEach(AppLanguage.allCases) { langOption in
+                                let active = store.language == langOption
+                                Button {
+                                    store.language = langOption
+                                } label: {
+                                    Text(langOption.rawValue)
+                                        .font(.system(size: 10, weight: active ? .semibold : .regular))
+                                        .foregroundStyle(active ? .primary : .secondary)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                .fill(active ? Color(nsColor: .controlBackgroundColor) : Color.clear)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(2)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
 
                     HStack(spacing: 6) {
                         Circle()
                             .fill(store.displayedThermalMode.dotColor)
                             .frame(width: 6.5, height: 6.5)
-                        Text(store.displayedThermalMode.title)
+                        Text(l.modeTitle(store.displayedThermalMode))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(.primary)
                         Spacer()
@@ -397,7 +430,7 @@ struct LOQVantageMainView: View {
     private var detailHeader: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(selectedTab.rawValue)
+                Text(l.tabTitle(selectedTab))
                     .font(.system(size: 21, weight: .semibold))
                     .foregroundStyle(.primary)
                 Text("Intel i5-12450HX · RTX 4050 6 GB · \(snap.displayWidth)×\(snap.displayHeight) @ \(Int(snap.displayRefreshHz.rounded())) Hz")
@@ -415,7 +448,7 @@ struct LOQVantageMainView: View {
                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .buttonStyle(.plain)
-            .help("Refresh sensors")
+            .help(l.t("Refresh sensors", "Làm mới cảm biến"))
         }
     }
 
@@ -435,7 +468,7 @@ struct LOQVantageMainView: View {
     private var thermalModePicker: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                sectionTitle("Thermal Mode")
+                sectionTitle(l.t("Thermal Mode", "Chế độ nhiệt & quạt"))
                 Spacer()
                 Text(ecModeCaption)
                     .font(.system(size: 11))
@@ -456,10 +489,10 @@ struct LOQVantageMainView: View {
                                 .fill(active ? mode.dotColor : Color.primary.opacity(0.20))
                                 .frame(width: 7.5, height: 7.5)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(mode.title)
+                                Text(l.modeTitle(mode))
                                     .font(.system(size: 12.5, weight: active ? .semibold : .medium))
                                     .foregroundStyle(active ? .primary : .secondary)
-                                Text(mode.subtitle)
+                                Text(l.modeSubtitle(mode))
                                     .font(.system(size: 10))
                                     .foregroundStyle(.secondary)
                             }
@@ -500,9 +533,9 @@ struct LOQVantageMainView: View {
 
     private var ecModeCaption: String {
         if snap.smartFanRaw == 255 {
-            return "EC: Firmware Custom (255)"
+            return l.t("EC: Custom Purple LED (255)", "EC: Tùy chỉnh đèn tím (255)")
         }
-        return "EC: \(snap.smartFanMode.title) (\(snap.smartFanRaw.map(String.init) ?? "--"))"
+        return "EC: \(l.modeTitle(snap.smartFanMode)) (\(snap.smartFanRaw.map(String.init) ?? "--"))"
     }
 
     private var customProfileEditor: some View {
@@ -514,17 +547,16 @@ struct LOQVantageMainView: View {
                         Circle()
                             .fill(ThermalMode.custom.dotColor)
                             .frame(width: 7, height: 7)
-                        Text("Custom Profile")
+                        Text(l.t("Custom Mode", "Chế độ Tùy chỉnh"))
                             .font(.system(size: 13, weight: .semibold))
                     }
                     Spacer()
-                    Button("Use Current") {
+                    Button(l.t("Use Current", "Lưu hiện tại")) {
                         store.captureCurrentIntoCustom()
                     }
                     .controlSize(.small)
-                    .help("Save your current hardware toggles into Custom")
 
-                    Button("Apply Custom") {
+                    Button(l.t("Apply Custom", "Áp dụng")) {
                         store.applyCustomProfile()
                     }
                     .buttonStyle(.borderedProminent)
@@ -536,27 +568,115 @@ struct LOQVantageMainView: View {
 
                 hairline
 
+                // REAL HARDWARE CPU POWER LIMITS (PL1 / PL2 via -reycpupower)
+                if snap.cpuPowerAccessEnabled && (snap.cpuSustainedRange != nil || snap.cpuBoostRange != nil) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 1.5) {
+                                Text(l.t("CPU Power Limits (WMI)", "Giới hạn công suất CPU (WMI)"))
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text(snap.cpuPowerModified
+                                     ? l.t("Custom Watt limits active on EC", "Đang áp dụng giới hạn Watt tùy chỉnh")
+                                     : l.t("Adjust sustained (PL1) and boost (PL2) limits directly", "Chỉnh trực tiếp công suất duy trì (PL1) và tăng tốc (PL2)"))
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(l.t("Reset", "Mặc định")) {
+                                store.resetCPUPowerLimits()
+                            }
+                            .controlSize(.small)
+                            .disabled(store.busyControls.contains("CPUPower"))
+
+                            Button(l.t("Set Watts", "Đặt Watt")) {
+                                store.applyCPUPowerLimits()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .disabled(store.busyControls.contains("CPUPower"))
+                        }
+
+                        if let r1 = snap.cpuSustainedRange {
+                            HStack(spacing: 10) {
+                                Text(l.t("Sustained (PL1)", "Duy trì (PL1)"))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 116, alignment: .leading)
+                                Slider(
+                                    value: $store.pl1SliderW,
+                                    in: Double(r1.min)...Double(r1.max),
+                                    step: Double(r1.step),
+                                    onEditingChanged: { store.setPowerSlidersDragging($0) }
+                                )
+                                Text("\(Int(store.pl1SliderW.rounded())) W")
+                                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                    .monospacedDigit()
+                                    .frame(width: 48, alignment: .trailing)
+                            }
+                        }
+
+                        if let r2 = snap.cpuBoostRange {
+                            HStack(spacing: 10) {
+                                Text(l.t("Boost (PL2)", "Tăng tốc (PL2)"))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 116, alignment: .leading)
+                                Slider(
+                                    value: $store.pl2SliderW,
+                                    in: Double(r2.min)...Double(r2.max),
+                                    step: Double(r2.step),
+                                    onEditingChanged: { store.setPowerSlidersDragging($0) }
+                                )
+                                Text("\(Int(store.pl2SliderW.rounded())) W")
+                                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                    .monospacedDigit()
+                                    .frame(width: 48, alignment: .trailing)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+
+                    hairline
+                } else {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bolt.circle")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        Text(l.t(
+                            "CPU PL1/PL2 Watt sliders & EC 255 unlock after rebooting with LOQVantageSMC.kext + -reycpupower.",
+                            "Thanh chỉnh công suất CPU PL1/PL2 (Watt) & đèn tím EC 255 sẽ tự mở khóa sau khi khởi động lại với LOQVantageSMC.kext + -reycpupower."
+                        ))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+
+                    hairline
+                }
+
                 // Base Fan Curve Selector
                 HStack {
                     VStack(alignment: .leading, spacing: 1.5) {
-                        Text("Fan Curve Base")
+                        Text(l.t("EC Thermal Base", "Nền nhiệt độ EC"))
                             .font(.system(size: 12.5, weight: .medium))
                         Text(store.customProfile.baseThermalRaw == 255
-                             ? "Preserves hardware EC Custom (use Fn+Q to toggle EC 255)"
-                             : "Applies selected WMI fan table with your custom rules")
+                             ? l.t("Switches EC directly to Custom Purple LED (255)", "Chuyển EC trực tiếp sang đèn tím Custom (255)")
+                             : l.t("Applies selected WMI fan table with custom rules", "Áp dụng bảng quạt WMI đã chọn cùng bộ tùy chỉnh"))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
                     Picker("", selection: $store.customProfile.baseThermalRaw) {
                         Text("EC 255").tag(255)
-                        Text("Quiet").tag(1)
-                        Text("Balanced").tag(2)
-                        Text("Perf").tag(3)
+                        Text(l.modeShortTitle(.quiet)).tag(1)
+                        Text(l.modeShortTitle(.balanced)).tag(2)
+                        Text(l.modeShortTitle(.performance)).tag(3)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .frame(width: 244)
+                    .frame(width: 254)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
@@ -566,21 +686,21 @@ struct LOQVantageMainView: View {
                 // Battery Policy
                 HStack {
                     VStack(alignment: .leading, spacing: 1.5) {
-                        Text("Battery Charging")
+                        Text(l.t("Battery Charging", "Chế độ sạc pin"))
                             .font(.system(size: 12.5, weight: .medium))
-                        Text("Charge mode applied with Custom")
+                        Text(l.t("Charge policy applied with Custom", "Chính sách sạc khi áp dụng Tùy chỉnh"))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
                     Picker("", selection: $store.customProfile.chargePolicy) {
                         ForEach(ChargePolicy.allCases) { p in
-                            Text(p.rawValue).tag(p)
+                            Text(l.chargePolicyTitle(p)).tag(p)
                         }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .frame(width: 210)
+                    .frame(width: 240)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
@@ -588,17 +708,17 @@ struct LOQVantageMainView: View {
                 hairline
 
                 // Input Locks Row
-                HStack(spacing: 16) {
-                    Text("Input Locks")
+                HStack(spacing: 14) {
+                    Text(l.t("Input Locks", "Khóa phím"))
                         .font(.system(size: 12.5, weight: .medium))
                     Spacer()
-                    Toggle("Fn-Lock", isOn: $store.customProfile.fnLock)
+                    Toggle(l.t("Fn-Lock", "Khóa Fn"), isOn: $store.customProfile.fnLock)
                         .toggleStyle(.checkbox)
                         .controlSize(.small)
                     Toggle("Touchpad", isOn: $store.customProfile.touchpadLock)
                         .toggleStyle(.checkbox)
                         .controlSize(.small)
-                    Toggle("Win-Key", isOn: $store.customProfile.winKeyLock)
+                    Toggle(l.t("Win-Key", "Khóa Win"), isOn: $store.customProfile.winKeyLock)
                         .toggleStyle(.checkbox)
                         .controlSize(.small)
                 }
@@ -609,7 +729,7 @@ struct LOQVantageMainView: View {
                     hairline
 
                     HStack(spacing: 10) {
-                        Toggle("Set Brightness", isOn: $store.customProfile.applyBrightness)
+                        Toggle(l.t("Set Brightness", "Đặt độ sáng"), isOn: $store.customProfile.applyBrightness)
                             .toggleStyle(.checkbox)
                             .controlSize(.small)
                             .frame(width: 118, alignment: .leading)
@@ -635,7 +755,7 @@ struct LOQVantageMainView: View {
             SurfaceCard(padding: 15, cornerRadius: 14) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("Processor")
+                        Text(l.t("Processor", "Vi xử lý CPU"))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.secondary)
                         Spacer()
@@ -666,9 +786,11 @@ struct LOQVantageMainView: View {
                     )
 
                     HStack {
-                        Text("Load \(snap.pThreadCount)P+\(snap.eThreadCount)E")
+                        Text("\(l.t("Load", "Tải")) \(snap.pThreadCount)P+\(snap.eThreadCount)E")
                         Spacer()
-                        if let p = snap.eppTargetP, let e = snap.eppTargetE {
+                        if let p1 = snap.cpuSustainedPowerW, let p2 = snap.cpuBoostPowerW {
+                            Text("PL \(p1)/\(p2)W")
+                        } else if let p = snap.eppTargetP, let e = snap.eppTargetE {
                             Text("EPP \(p)/\(e)")
                         }
                     }
@@ -686,7 +808,7 @@ struct LOQVantageMainView: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Text(snap.tgpEnabled == 1 ? "TGP Active" : "dGPU")
+                        Text(snap.tgpEnabled == 1 ? l.t("TGP Active", "TGP Bật") : "dGPU")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(.secondary)
                     }
@@ -726,11 +848,13 @@ struct LOQVantageMainView: View {
             SurfaceCard(padding: 15, cornerRadius: 14) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("Battery")
+                        Text(l.t("Battery", "Pin"))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Text(snap.conservationMode ? "80% Cap" : (snap.rapidChargeMode ? "Rapid" : (snap.isExternalPower ? "AC" : "Battery")))
+                        Text(snap.conservationMode ? l.t("80% Cap", "Giới hạn 80%")
+                             : (snap.rapidChargeMode ? l.t("Rapid", "Sạc nhanh")
+                                : (snap.isExternalPower ? "AC" : l.t("Battery", "Pin"))))
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(.secondary)
                     }
@@ -756,7 +880,7 @@ struct LOQVantageMainView: View {
                     )
 
                     HStack {
-                        Text("\(snap.batteryCycleCount) cycles")
+                        Text("\(snap.batteryCycleCount) \(l.t("cycles", "chu kỳ"))")
                         Spacer()
                         Text(snap.batteryTempC.map { String(format: "%.1f°C", $0) } ?? "--")
                     }
@@ -770,46 +894,46 @@ struct LOQVantageMainView: View {
 
     private var quickSwitchesGroup: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Hardware Switches")
+            sectionTitle(l.t("Hardware Switches", "Công tắc phần cứng"))
 
             SurfaceCard(padding: 0, cornerRadius: 14) {
                 VStack(spacing: 0) {
                     groupedSwitchRow(
                         icon: "battery.75percent",
-                        title: "Conservation Mode",
-                        subtitle: "Limit charge around 80% on AC power",
+                        title: l.t("Conservation Mode", "Chế độ bảo vệ pin (80%)"),
+                        subtitle: l.t("Limit charge around 80% on AC power", "Giới hạn sạc quanh mức 80% khi cắm sạc để bền pin"),
                         isOn: Binding(get: { snap.conservationMode }, set: { store.setConservationMode($0) }),
                         busy: store.busyControls.contains("ConservationMode")
                     )
                     hairline
                     groupedSwitchRow(
                         icon: "bolt",
-                        title: "Rapid Charge",
-                        subtitle: "Fast charging curve (disables Conservation Mode)",
+                        title: l.t("Rapid Charge", "Sạc nhanh (Rapid Charge)"),
+                        subtitle: l.t("Fast charging curve (disables Conservation Mode)", "Tăng tốc độ sạc khi cắm nguồn (tự tắt bảo vệ pin 80%)"),
                         isOn: Binding(get: { snap.rapidChargeMode }, set: { store.setRapidChargeMode($0) }),
                         busy: store.busyControls.contains("RapidChargeMode")
                     )
                     hairline
                     groupedSwitchRow(
                         icon: "fn",
-                        title: "Fn-Lock",
-                        subtitle: "Use top-row keys as standard function keys",
+                        title: l.t("Fn-Lock", "Khóa phím Fn"),
+                        subtitle: l.t("Use top-row keys as standard function keys", "Chuyển hàng phím F1–F12 giữa phím chức năng và phím tắt"),
                         isOn: Binding(get: { snap.fnlockMode }, set: { store.setFnlockMode($0) }),
                         busy: store.busyControls.contains("FnlockMode")
                     )
                     hairline
                     groupedSwitchRow(
                         icon: "hand.tap",
-                        title: "Touchpad Lock",
-                        subtitle: "Disable built-in touchpad via WMI firmware",
+                        title: l.t("Touchpad Lock", "Khóa Touchpad phần cứng"),
+                        subtitle: l.t("Disable built-in touchpad via WMI firmware", "Tắt hoàn toàn touchpad ở mức firmware WMI khi dùng chuột rời"),
                         isOn: Binding(get: { snap.touchpadLock }, set: { store.setTouchpadLock($0) }),
                         busy: store.busyControls.contains("TouchpadLock")
                     )
                     hairline
                     groupedSwitchRow(
                         icon: "command",
-                        title: "Win-Key Lock",
-                        subtitle: "Disable Command / Windows key at EC level",
+                        title: l.t("Win-Key Lock", "Khóa phím Win / Command"),
+                        subtitle: l.t("Disable Command / Windows key at EC level", "Khóa phím Command / Windows ở mức EC tránh bấm nhầm khi chơi game"),
                         isOn: Binding(get: { snap.winKeyLock }, set: { store.setWinKeyLock($0) }),
                         busy: store.busyControls.contains("WinKeyLock")
                     )
@@ -820,7 +944,7 @@ struct LOQVantageMainView: View {
 
     private var brightnessCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Display")
+            sectionTitle(l.t("Display Brightness", "Độ sáng màn hình"))
             SurfaceCard(padding: 14, cornerRadius: 14) {
                 HStack(spacing: 12) {
                     Image(systemName: "sun.min")
@@ -857,7 +981,7 @@ struct LOQVantageMainView: View {
             quickSwitchesGroup
 
             VStack(alignment: .leading, spacing: 8) {
-                sectionTitle("Firmware Readback")
+                sectionTitle(l.t("Firmware Readback", "Phản hồi trực tiếp từ Firmware"))
                 SurfaceCard(padding: 14, cornerRadius: 14) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
@@ -869,7 +993,7 @@ struct LOQVantageMainView: View {
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(.secondary)
                             } else {
-                                Text("Waiting for next hardware command — zero-sudo verified via ReYogaSMC")
+                                Text(l.t("Waiting for next hardware command", "Đang chờ lệnh điều khiển phần cứng tiếp theo"))
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
                             }
@@ -891,42 +1015,46 @@ struct LOQVantageMainView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
                 MinimalSparklineCard(
-                    title: "CPU Temperature",
+                    title: l.t("CPU Temperature", "Nhiệt độ CPU"),
                     subtitle: "AppleSMC TC0P",
                     unit: "°C",
                     values: store.cpuTempHistory,
                     minBound: 25,
                     maxBound: 100,
+                    samplingLabel: l.t("Sampling...", "Đang lấy mẫu..."),
                     lineTint: Color.primary.opacity(0.82)
                 )
                 MinimalSparklineCard(
-                    title: "GPU Temperature",
+                    title: l.t("GPU Temperature", "Nhiệt độ GPU"),
                     subtitle: "RTX 4050 · NVAccel",
                     unit: "°C",
                     values: store.gpuTempHistory,
                     minBound: 25,
                     maxBound: 90,
+                    samplingLabel: l.t("Sampling...", "Đang lấy mẫu..."),
                     lineTint: Color.primary.opacity(0.82)
                 )
             }
 
             HStack(spacing: 12) {
                 MinimalSparklineCard(
-                    title: "CPU Package Power",
+                    title: l.t("CPU Package Power", "Công suất CPU"),
                     subtitle: "AppleSMC PC0R",
                     unit: " W",
                     values: store.cpuPowerHistory,
                     minBound: 0,
                     maxBound: 95,
+                    samplingLabel: l.t("Sampling...", "Đang lấy mẫu..."),
                     lineTint: Color(nsColor: .controlAccentColor)
                 )
                 MinimalSparklineCard(
-                    title: "GPU Core Load",
+                    title: l.t("GPU Core Load", "Mức tải nhân GPU"),
                     subtitle: "Ada Lovelace AD107",
                     unit: "%",
                     values: store.gpuLoadHistory,
                     minBound: 0,
                     maxBound: 100,
+                    samplingLabel: l.t("Sampling...", "Đang lấy mẫu..."),
                     lineTint: Color(nsColor: .controlAccentColor)
                 )
             }
@@ -934,7 +1062,8 @@ struct LOQVantageMainView: View {
             // 12-Thread P/E Hybrid Bars
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    sectionTitle("CPU Threads (\(snap.pThreadCount) P-Core · \(snap.eThreadCount) E-Core)")
+                    sectionTitle(l.t("CPU Threads (\(snap.pThreadCount) P-Core · \(snap.eThreadCount) E-Core)",
+                                     "Các luồng CPU (\(snap.pThreadCount) nhân P · \(snap.eThreadCount) nhân E)"))
                     Spacer()
                     if let v = snap.eppVersion {
                         Text("SpeedShift EPP \(v) · P:\(snap.eppTargetP ?? 0) E:\(snap.eppTargetE ?? 0)")
@@ -969,10 +1098,10 @@ struct LOQVantageMainView: View {
                         Divider().opacity(0.25)
 
                         HStack(spacing: 16) {
-                            compactStat("Total Load", String(format: "%.1f%%", snap.cpuTotalLoadPct))
-                            compactStat("EPB Threads", snap.eppActiveThreads.map(String.init) ?? "--")
-                            compactStat("Power Source", snap.eppPowerSource ?? "--")
-                            compactStat("Drift Fixes", snap.eppDriftCorrections.map(String.init) ?? "--")
+                            compactStat(l.t("Total Load", "Tổng tải"), String(format: "%.1f%%", snap.cpuTotalLoadPct))
+                            compactStat(l.t("EPB Threads", "Luồng EPB"), snap.eppActiveThreads.map(String.init) ?? "--")
+                            compactStat(l.t("Power Source", "Nguồn điện"), snap.eppPowerSource ?? "--")
+                            compactStat(l.t("Drift Fixes", "Hiệu chỉnh"), snap.eppDriftCorrections.map(String.init) ?? "--")
                         }
                     }
                 }
@@ -980,16 +1109,16 @@ struct LOQVantageMainView: View {
 
             // RTX 4050 Breakdown
             VStack(alignment: .leading, spacing: 8) {
-                sectionTitle("GPU Engines & TGP")
+                sectionTitle(l.t("GPU Engines & TGP", "Các nhân GPU & TGP"))
                 SurfaceCard(padding: 15, cornerRadius: 14) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 16) {
-                            compactStat("Device", snap.gpuDeviceUtilPct.map { "\($0)%" } ?? "--")
-                            compactStat("Core", snap.gpuCoreUtilPct.map { "\($0)%" } ?? "--")
-                            compactStat("Memory", snap.gpuMemUtilPct.map { "\($0)%" } ?? "--")
+                            compactStat(l.t("Device", "Thiết bị"), snap.gpuDeviceUtilPct.map { "\($0)%" } ?? "--")
+                            compactStat(l.t("Core", "Nhân"), snap.gpuCoreUtilPct.map { "\($0)%" } ?? "--")
+                            compactStat(l.t("Memory", "Bộ nhớ"), snap.gpuMemUtilPct.map { "\($0)%" } ?? "--")
                             compactStat("Video", snap.gpuVideoEnginePct.map { "\($0)%" } ?? "--")
                             compactStat("NVDEC", snap.gpuVideoDecodePct.map { "\($0)%" } ?? "--")
-                            compactStat("TGP Applies", snap.tgpApplies.map(String.init) ?? "--")
+                            compactStat("TGP", snap.tgpApplies.map(String.init) ?? "--")
                         }
                         if let disp = snap.nvrmDisplayInfo {
                             Text("NVRM: \(disp)")
@@ -1009,58 +1138,61 @@ struct LOQVantageMainView: View {
             HStack(alignment: .top, spacing: 12) {
                 SurfaceCard(padding: 0, cornerRadius: 14) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Battery Diagnostics")
+                        Text(l.t("Battery Diagnostics", "Chẩn đoán Pin"))
                             .font(.system(size: 12.5, weight: .semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 11)
                         hairline
-                        kvListRow("Charge", "\(snap.batteryPercent)% (\(snap.batteryCurrentMah) mAh)")
+                        kvListRow(l.t("Charge", "Mức pin"), "\(snap.batteryPercent)% (\(snap.batteryCurrentMah) mAh)")
                         hairline
-                        kvListRow("Full / Design", "\(snap.batteryMaxMah) / \(snap.batteryDesignMah) mAh")
+                        kvListRow(l.t("Full / Design", "Thực tế / Thiết kế"), "\(snap.batteryMaxMah) / \(snap.batteryDesignMah) mAh")
                         hairline
-                        kvListRow("Health", String(format: "%.1f%%", snap.batteryHealthPct))
+                        kvListRow(l.t("Health", "Độ chai pin"), String(format: "%.1f%%", snap.batteryHealthPct))
                         hairline
-                        kvListRow("Cycle Count", "\(snap.batteryCycleCount)")
+                        kvListRow(l.t("Cycle Count", "Số chu kỳ sạc"), "\(snap.batteryCycleCount)")
                         hairline
-                        kvListRow("Manufactured", snap.batteryManufactureDate ?? "--")
+                        kvListRow(l.t("Manufactured", "Ngày sản xuất"), snap.batteryManufactureDate ?? "--")
                         hairline
-                        kvListRow("Voltage / Power", String(format: "%.2f V · %+.1f W", snap.batteryVoltageV, snap.batteryPowerW))
+                        kvListRow(l.t("Voltage / Power", "Điện áp / Công suất"), String(format: "%.2f V · %+.1f W", snap.batteryVoltageV, snap.batteryPowerW))
                         hairline
-                        kvListRow("Temperature", snap.batteryTempC.map { String(format: "%.1f °C", $0) } ?? "--")
+                        kvListRow(l.t("Temperature", "Nhiệt độ pin"), snap.batteryTempC.map { String(format: "%.1f °C", $0) } ?? "--")
                         hairline
-                        kvListRow("Adapter", snap.adapterWatts.map { "\($0) W" } ?? (snap.isExternalPower ? "AC Connected" : "Battery"))
+                        kvListRow(l.t("Adapter", "Bộ sạc"), snap.adapterWatts.map { "\($0) W" } ?? (snap.isExternalPower ? l.t("AC Connected", "Đang cắm sạc") : l.t("Battery", "Dùng pin")))
                     }
                 }
 
                 SurfaceCard(padding: 0, cornerRadius: 14) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Platform & Drivers")
+                        Text(l.t("Platform & Drivers", "Hệ thống & Driver"))
                             .font(.system(size: 12.5, weight: .semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 11)
                         hairline
-                        kvListRow("Model", "Lenovo LOQ 15IAX9 (83GS)")
+                        kvListRow(l.t("Model", "Dòng máy"), "Lenovo LOQ 15IAX9 (83GS)")
                         hairline
                         kvListRow("SMBIOS", snap.modelIdentifier)
                         hairline
-                        kvListRow("Display", "\(snap.displayWidth)×\(snap.displayHeight) @ \(Int(snap.displayRefreshHz.rounded())) Hz")
+                        kvListRow(l.t("Display", "Màn hình"), "\(snap.displayWidth)×\(snap.displayHeight) @ \(Int(snap.displayRefreshHz.rounded())) Hz")
                         hairline
-                        kvListRow("IdeaVPC", snap.ideaVPCConnected ? "Connected" : "Offline")
+                        kvListRow("SMC Kext", snap.ideaVPCDriverBundle ?? (snap.ideaVPCConnected ? "Connected" : "Offline"))
                         hairline
-                        kvListRow("AppleSMC", snap.cpuPackageTempC != nil ? "Active" : "Unavailable")
+                        kvListRow("CPU Power WMI", snap.cpuPowerAccessEnabled ? l.t("Enabled (-reycpupower)", "Đã bật (-reycpupower)") : l.t("Off", "Đang tắt"))
                         hairline
                         kvListRow("NVRM", snap.nvrmVersion.map { "HighDelay v\($0)" } ?? "Offline")
                         hairline
                         kvListRow("SpeedShiftEPP", snap.eppVersion.map { "v\($0)" } ?? "Offline")
                         hairline
-                        kvListRow("Uptime", formatUptime(snap.uptimeSeconds))
+                        kvListRow(l.t("Uptime", "Thời gian hoạt động"), formatUptime(snap.uptimeSeconds))
                     }
                 }
             }
 
             VStack(alignment: .leading, spacing: 8) {
                 let avail = snap.features.filter(\.available).count
-                sectionTitle("Firmware Capabilities (\(avail) Supported · \(snap.features.count - avail) Unavailable)")
+                sectionTitle(l.t(
+                    "Firmware Capabilities (\(avail) Supported · \(snap.features.count - avail) Unavailable)",
+                    "Tính năng Firmware (\(avail) Hỗ trợ · \(snap.features.count - avail) Không hỗ trợ)"
+                ))
 
                 SurfaceCard(padding: 12, cornerRadius: 14) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
@@ -1155,6 +1287,7 @@ struct LOQVantageMainView: View {
                 .font(.system(size: 12, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(.primary)
+                .lineLimit(1)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 7.5)
@@ -1198,6 +1331,7 @@ struct MenuBarPopoverView: View {
     var quitApp: () -> Void
 
     private var snap: TelemetrySnapshot { store.snapshot }
+    private var l: L10n { store.l10n }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1207,7 +1341,7 @@ struct MenuBarPopoverView: View {
                 Spacer()
                 HStack(spacing: 5) {
                     Circle().fill(store.displayedThermalMode.dotColor).frame(width: 6.5, height: 6.5)
-                    Text(store.displayedThermalMode.title)
+                    Text(l.modeTitle(store.displayedThermalMode))
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
@@ -1219,7 +1353,7 @@ struct MenuBarPopoverView: View {
                 Divider().frame(height: 22).opacity(0.25)
                 popoverMetric("GPU", snap.gpuTempC.map { String(format: "%.0f°C", $0) } ?? "--")
                 Divider().frame(height: 22).opacity(0.25)
-                popoverMetric("BAT", "\(snap.batteryPercent)%")
+                popoverMetric(l.t("BAT", "PIN"), "\(snap.batteryPercent)%")
             }
             .padding(.vertical, 7)
             .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -1229,17 +1363,13 @@ struct MenuBarPopoverView: View {
                 ForEach(ThermalMode.allModes) { mode in
                     let active = store.displayedThermalMode == mode
                     Button {
-                        if mode == .custom {
-                            store.applyCustomProfile()
-                        } else {
-                            store.selectThermalMode(mode)
-                        }
+                        store.selectThermalMode(mode)
                     } label: {
                         HStack(spacing: 4) {
                             Circle()
                                 .fill(active ? mode.dotColor : Color.primary.opacity(0.22))
                                 .frame(width: 5.5, height: 5.5)
-                            Text(mode == .performance ? "Perf" : mode.title)
+                            Text(l.modeShortTitle(mode))
                                 .font(.system(size: 10.5, weight: active ? .semibold : .regular))
                                 .foregroundStyle(active ? .primary : .secondary)
                         }
@@ -1259,31 +1389,31 @@ struct MenuBarPopoverView: View {
             Divider().opacity(0.25)
 
             VStack(spacing: 6) {
-                popoverSwitch("Conservation 80%", isOn: Binding(get: { snap.conservationMode }, set: { store.setConservationMode($0) }))
-                popoverSwitch("Rapid Charge", isOn: Binding(get: { snap.rapidChargeMode }, set: { store.setRapidChargeMode($0) }))
-                popoverSwitch("Fn-Lock", isOn: Binding(get: { snap.fnlockMode }, set: { store.setFnlockMode($0) }))
-                popoverSwitch("Touchpad Lock", isOn: Binding(get: { snap.touchpadLock }, set: { store.setTouchpadLock($0) }))
-                popoverSwitch("Win-Key Lock", isOn: Binding(get: { snap.winKeyLock }, set: { store.setWinKeyLock($0) }))
+                popoverSwitch(l.t("Conservation 80%", "Bảo vệ pin 80%"), isOn: Binding(get: { snap.conservationMode }, set: { store.setConservationMode($0) }))
+                popoverSwitch(l.t("Rapid Charge", "Sạc nhanh"), isOn: Binding(get: { snap.rapidChargeMode }, set: { store.setRapidChargeMode($0) }))
+                popoverSwitch(l.t("Fn-Lock", "Khóa Fn"), isOn: Binding(get: { snap.fnlockMode }, set: { store.setFnlockMode($0) }))
+                popoverSwitch(l.t("Touchpad Lock", "Khóa Touchpad"), isOn: Binding(get: { snap.touchpadLock }, set: { store.setTouchpadLock($0) }))
+                popoverSwitch(l.t("Win-Key Lock", "Khóa phím Win"), isOn: Binding(get: { snap.winKeyLock }, set: { store.setWinKeyLock($0) }))
             }
 
             Divider().opacity(0.25)
 
             HStack {
-                Button("Open Dashboard") {
+                Button(l.t("Open Dashboard", "Mở bảng điều khiển")) {
                     openMainWindow()
                 }
                 .controlSize(.small)
 
                 Spacer()
 
-                Button("Quit") {
+                Button(l.t("Quit", "Thoát")) {
                     quitApp()
                 }
                 .controlSize(.small)
             }
         }
         .padding(14)
-        .frame(width: 276)
+        .frame(width: 284)
     }
 
     private func popoverMetric(_ label: String, _ val: String) -> some View {
