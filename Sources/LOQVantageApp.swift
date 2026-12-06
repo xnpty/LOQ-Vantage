@@ -163,25 +163,24 @@ final class LOQVantageAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
     private func makeMenuBarVIcon() -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: false) { rect in
-            let s = rect.width
-            // Lenovo Vantage split-wing V silhouette
-            let left = NSBezierPath()
-            left.move(to: NSPoint(x: s * 0.11, y: s * 0.84))
-            left.line(to: NSPoint(x: s * 0.30, y: s * 0.84))
-            left.line(to: NSPoint(x: s * 0.56, y: s * 0.15))
-            left.line(to: NSPoint(x: s * 0.40, y: s * 0.15))
-            left.close()
+            let center = NSPoint(x: rect.midX, y: rect.midY)
+            let r = rect.width * 0.34
+            let lw = rect.width * 0.145
 
-            let right = NSBezierPath()
-            right.move(to: NSPoint(x: s * 0.70, y: s * 0.84))
-            right.line(to: NSPoint(x: s * 0.89, y: s * 0.84))
-            right.line(to: NSPoint(x: s * 0.67, y: s * 0.31))
-            right.line(to: NSPoint(x: s * 0.58, y: s * 0.53))
-            right.close()
+            // Lenovo LOQ / Legion split-ring "O" silhouette (two clean opposing arcs)
+            let arc1 = NSBezierPath()
+            arc1.appendArc(withCenter: center, radius: r, startAngle: 60, endAngle: 210, clockwise: false)
+            arc1.lineWidth = lw
+            arc1.lineCapStyle = .butt
 
-            NSColor.labelColor.setFill()
-            left.fill()
-            right.fill()
+            let arc2 = NSBezierPath()
+            arc2.appendArc(withCenter: center, radius: r, startAngle: 240, endAngle: 390, clockwise: false)
+            arc2.lineWidth = lw
+            arc2.lineCapStyle = .butt
+
+            NSColor.labelColor.setStroke()
+            arc1.stroke()
+            arc2.stroke()
             return true
         }
         img.isTemplate = true

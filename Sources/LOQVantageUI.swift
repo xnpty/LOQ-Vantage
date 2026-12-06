@@ -54,32 +54,26 @@ struct NativeVibrancy: NSViewRepresentable {
     }
 }
 
-// MARK: - Lenovo Vantage Split-Wing V Mark (Matches App & Menu Bar Icon)
+// MARK: - Lenovo LOQ / Legion Split-Ring "O" Mark (Matches App & Menu Bar Icon)
 
 struct VantageMarkView: View {
     var size: CGFloat = 16
 
     var body: some View {
         Canvas { ctx, sz in
-            let w = sz.width
-            let h = sz.height
+            let center = CGPoint(x: sz.width / 2, y: sz.height / 2)
+            let r = min(sz.width, sz.height) * 0.36
+            let lw = min(sz.width, sz.height) * 0.175
 
-            var left = Path()
-            left.move(to: CGPoint(x: w * 0.12, y: h * 0.16))
-            left.addLine(to: CGPoint(x: w * 0.31, y: h * 0.16))
-            left.addLine(to: CGPoint(x: w * 0.56, y: h * 0.85))
-            left.addLine(to: CGPoint(x: w * 0.40, y: h * 0.85))
-            left.closeSubpath()
+            // Note: SwiftUI Canvas has Y pointing downward
+            var topLeft = Path()
+            topLeft.addArc(center: center, radius: r, startAngle: .degrees(150), endAngle: .degrees(300), clockwise: false)
 
-            var right = Path()
-            right.move(to: CGPoint(x: w * 0.69, y: h * 0.16))
-            right.addLine(to: CGPoint(x: w * 0.88, y: h * 0.16))
-            right.addLine(to: CGPoint(x: w * 0.67, y: h * 0.68))
-            right.addLine(to: CGPoint(x: w * 0.58, y: h * 0.46))
-            right.closeSubpath()
+            var bottomRight = Path()
+            bottomRight.addArc(center: center, radius: r, startAngle: .degrees(330), endAngle: .degrees(480), clockwise: false)
 
-            ctx.fill(left, with: .style(.primary))
-            ctx.fill(right, with: .style(.primary.opacity(0.62)))
+            ctx.stroke(topLeft, with: .style(.primary), style: StrokeStyle(lineWidth: lw, lineCap: .butt))
+            ctx.stroke(bottomRight, with: .style(.primary.opacity(0.62)), style: StrokeStyle(lineWidth: lw, lineCap: .butt))
         }
         .frame(width: size, height: size)
     }

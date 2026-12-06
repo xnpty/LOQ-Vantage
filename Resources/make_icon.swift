@@ -47,55 +47,58 @@ func renderIcon(size: Int) -> Data? {
         ctx.drawRadialGradient(g1, startCenter: CGPoint(x: s * 0.5, y: s * 0.88), startRadius: 0, endCenter: CGPoint(x: s * 0.5, y: s * 0.88), endRadius: s * 0.62, options: [])
     }
 
-    // Lenovo Vantage-inspired split-wing geometric "V" emblem
-    // Left primary wing (full height diagonal down to sharp apex)
-    let leftWing = CGMutablePath()
-    leftWing.move(to: CGPoint(x: s * 0.235, y: s * 0.715))
-    leftWing.addLine(to: CGPoint(x: s * 0.365, y: s * 0.715))
-    leftWing.addLine(to: CGPoint(x: s * 0.540, y: s * 0.270))
-    leftWing.addLine(to: CGPoint(x: s * 0.432, y: s * 0.270))
-    leftWing.closeSubpath()
+    // Lenovo LOQ / Legion iconic split-ring "O" emblem (two precision opposing arcs)
+    let center = CGPoint(x: s * 0.5, y: s * 0.5)
+    let outerR = s * 0.285
+    let innerR = s * 0.168
+    let gapRad: CGFloat = 0.24 // crisp diagonal separation gap (like LOQ/Legion O)
+    let tilt: CGFloat = .pi * 0.25 // 45-degree iconic Legion/LOQ split axis
 
-    // Right split wing (separated by crisp Lenovo Vantage diagonal gap)
-    let rightWing = CGMutablePath()
-    rightWing.move(to: CGPoint(x: s * 0.635, y: s * 0.715))
-    rightWing.addLine(to: CGPoint(x: s * 0.765, y: s * 0.715))
-    rightWing.addLine(to: CGPoint(x: s * 0.618, y: s * 0.360))
-    rightWing.addLine(to: CGPoint(x: s * 0.553, y: s * 0.515))
-    rightWing.closeSubpath()
+    func makeArcSegment(startAngle: CGFloat, endAngle: CGFloat) -> CGMutablePath {
+        let p = CGMutablePath()
+        p.addArc(center: center, radius: outerR, startAngle: startAngle, endAngle: endAngle, clockwise: false)
+        p.addArc(center: center, radius: innerR, startAngle: endAngle, endAngle: startAngle, clockwise: true)
+        p.closeSubpath()
+        return p
+    }
 
-    // Soft elevation shadow under both wings
+    // Upper-left luminous half of the "O"
+    let topLeftArc = makeArcSegment(startAngle: tilt + gapRad, endAngle: tilt + .pi - gapRad)
+    // Lower-right brushed titanium half of the "O"
+    let bottomRightArc = makeArcSegment(startAngle: tilt + .pi + gapRad, endAngle: tilt + .pi * 2 - gapRad)
+
+    // Soft elevation shadow under both halves
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.016), blur: s * 0.036, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.48))
-    ctx.addPath(leftWing)
-    ctx.addPath(rightWing)
+    ctx.addPath(topLeftArc)
+    ctx.addPath(bottomRightArc)
     ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Left wing: crisp luminous white-silver gradient
+    // Upper-left arc: crisp luminous white-silver gradient
     ctx.saveGState()
-    ctx.addPath(leftWing)
+    ctx.addPath(topLeftArc)
     ctx.clip()
     let leftGradColors = [
         CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0),
-        CGColor(red: 0.84, green: 0.86, blue: 0.90, alpha: 1.0)
+        CGColor(red: 0.85, green: 0.88, blue: 0.92, alpha: 1.0)
     ] as CFArray
     if let lg = CGGradient(colorsSpace: colorSpace, colors: leftGradColors, locations: [0, 1]) {
-        ctx.drawLinearGradient(lg, start: CGPoint(x: s * 0.30, y: s * 0.72), end: CGPoint(x: s * 0.48, y: s * 0.27), options: [])
+        ctx.drawLinearGradient(lg, start: CGPoint(x: s * 0.22, y: s * 0.78), end: CGPoint(x: s * 0.65, y: s * 0.35), options: [])
     }
     ctx.restoreGState()
 
-    // Right split wing: brushed titanium silver (subtle contrast like Vantage logo)
+    // Lower-right arc: refined brushed titanium silver
     ctx.saveGState()
-    ctx.addPath(rightWing)
+    ctx.addPath(bottomRightArc)
     ctx.clip()
     let rightGradColors = [
-        CGColor(red: 0.86, green: 0.88, blue: 0.92, alpha: 0.96),
+        CGColor(red: 0.84, green: 0.87, blue: 0.91, alpha: 0.96),
         CGColor(red: 0.56, green: 0.60, blue: 0.67, alpha: 0.96)
     ] as CFArray
     if let rg = CGGradient(colorsSpace: colorSpace, colors: rightGradColors, locations: [0, 1]) {
-        ctx.drawLinearGradient(rg, start: CGPoint(x: s * 0.70, y: s * 0.72), end: CGPoint(x: s * 0.58, y: s * 0.36), options: [])
+        ctx.drawLinearGradient(rg, start: CGPoint(x: s * 0.35, y: s * 0.65), end: CGPoint(x: s * 0.78, y: s * 0.22), options: [])
     }
     ctx.restoreGState()
 
