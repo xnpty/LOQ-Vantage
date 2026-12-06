@@ -14,11 +14,11 @@ enum SelfTestRunner {
 
         print("=== LOQ Vantage Hardware Self-Test ===")
         print(String(format: "Sample Latency    : %.2f ms (direct IOKit + Mach + sysctl, 0 subprocesses)", snap.sampleLatencyMs))
-        print("Machine / SMBIOS  : Lenovo LOQ 15IAX9 (83GS) / \(snap.modelIdentifier)")
-        print("Display           : \(snap.displayWidth)x\(snap.displayHeight) @ \(Int(snap.displayRefreshHz.rounded())) Hz | Brightness: \(snap.displayBrightness.map { String(format: "%.0f%%", $0 * 100) } ?? "N/A") (writable=\(snap.canChangeBrightness))")
-        print("CPU (i5-12450HX)  : Temp=\(snap.cpuPackageTempC.map { String(format: "%.1f°C", $0) } ?? "N/A") | Power=\(snap.cpuPackageWatts.map { String(format: "%.2fW", $0) } ?? "N/A") | Load=\(String(format: "%.1f%%", snap.cpuTotalLoadPct)) (\(snap.pThreadCount)P+\(snap.eThreadCount)E)")
+        print("Machine / SMBIOS  : \(snap.machineDisplayName) / \(snap.modelIdentifier)")
+        print("Display           : \(snap.resolutionLabel) | Brightness: \(snap.displayBrightness.map { String(format: "%.0f%%", $0 * 100) } ?? "N/A") (writable=\(snap.canChangeBrightness))")
+        print("CPU               : \(snap.cpuShortName) | Temp=\(snap.cpuPackageTempC.map { String(format: "%.1f°C", $0) } ?? "N/A") | Power=\(snap.cpuPackageWatts.map { String(format: "%.2fW", $0) } ?? "N/A") | Load=\(String(format: "%.1f%%", snap.cpuTotalLoadPct)) (\(snap.logicalCPUCount) threads)")
         print("SpeedShift EPP    : v\(snap.eppVersion ?? "N/A") | P-EPP=\(snap.eppTargetP.map(String.init) ?? "-") | E-EPP=\(snap.eppTargetE.map(String.init) ?? "-") | Source=\(snap.eppPowerSource ?? "-")")
-        print("GPU (RTX 4050)    : Temp=\(snap.gpuTempC.map { String(format: "%.1f°C", $0) } ?? "N/A") | Core=\(snap.gpuCoreUtilPct.map { "\($0)%" } ?? "-") | Mem=\(snap.gpuMemUtilPct.map { "\($0)%" } ?? "-") | NVDEC=\(snap.gpuVideoDecodePct.map { "\($0)%" } ?? "-") | NVRM=\(snap.nvrmVersion ?? "-") | TGP=\(snap.tgpEnabled.map(String.init) ?? "-")")
+        print("GPU               : \(snap.gpuDisplayLabel) (\(snap.gpuAcceleratorClass)) | Temp=\(snap.gpuTempC.map { String(format: "%.1f°C", $0) } ?? "N/A") | Core=\(snap.gpuCoreUtilPct.map { "\($0)%" } ?? "-") | Mem=\(snap.gpuMemUtilPct.map { "\($0)%" } ?? "-") | NVDEC=\(snap.gpuVideoDecodePct.map { "\($0)%" } ?? "-")")
         print(String(format: "Battery           : %d%% | Health=%.1f%% (%d/%d mAh) | Cycles=%d | %.2fV %+.1fW | Temp=%@ | AC=%@",
                      snap.batteryPercent,
                      snap.batteryHealthPct,

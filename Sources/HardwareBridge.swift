@@ -1,6 +1,7 @@
 import Foundation
 import IOKit
 import CoreGraphics
+import Metal
 import Darwin
 
 // MARK: - Thermal Mode
@@ -163,10 +164,31 @@ struct TelemetrySnapshot: Sendable {
     let displayBrightness: Double?
     let canChangeBrightness: Bool
 
-    // Host
+    // Host & Dynamically Detected Hardware Identity (Zero Hardcoding!)
     let modelIdentifier: String
+    let machineDisplayName: String
+    let cpuFullName: String
+    let cpuShortName: String
+    let cpuChipCode: String
+    let logicalCPUCount: Int
+    let hasHybridTopology: Bool
+    let gpuFullName: String
+    let gpuShortName: String
+    let gpuVRAMGB: Int?
+    let gpuAcceleratorClass: String
     let osVersionString: String
     let uptimeSeconds: TimeInterval
+
+    var gpuDisplayLabel: String {
+        if let gb = gpuVRAMGB, gb > 0 {
+            return "\(gpuShortName) \(gb) GB"
+        }
+        return gpuShortName
+    }
+
+    var resolutionLabel: String {
+        String(format: "%d×%d @ %d Hz", displayWidth, displayHeight, Int(displayRefreshHz.rounded()))
+    }
 
     static let empty = TelemetrySnapshot(
         timestamp: Date(),
@@ -239,7 +261,17 @@ struct TelemetrySnapshot: Sendable {
         displayRefreshHz: 144,
         displayBrightness: nil,
         canChangeBrightness: false,
-        modelIdentifier: "MacBookPro16,4",
+        modelIdentifier: "Mac",
+        machineDisplayName: "Lenovo",
+        cpuFullName: "CPU",
+        cpuShortName: "CPU",
+        cpuChipCode: "CPU",
+        logicalCPUCount: ProcessInfo.processInfo.processorCount,
+        hasHybridTopology: false,
+        gpuFullName: "GPU",
+        gpuShortName: "GPU",
+        gpuVRAMGB: nil,
+        gpuAcceleratorClass: "IOAccelerator",
         osVersionString: ProcessInfo.processInfo.operatingSystemVersionString,
         uptimeSeconds: ProcessInfo.processInfo.systemUptime
     )
@@ -526,11 +558,152 @@ final class HardwareBridge {
     private var requestCounter: UInt32 = 100
 
     private let modelID: String
+    private let cpuFullName: String
+    private let cpuShortName: String
+    private let cpuChipCode: String
+    private let logicalCPUCount: Int
+    private let gpuFullName: String
+    private let gpuShortName: String
+    private let gpuVRAMGB: Int?
+    private let gpuAcceleratorClass: String
     private let osVersion: String
 
     init() {
-        self.modelID = HardwareBridge.sysctlString("hw.model") ?? "MacBookPro16,4"
+        self.modelID = HardwareBridge.sysctlString("hw.model") ?? "Mac"
         self.osVersion = ProcessInfo.processInfo.operatingSystemVersionString
+        self.logicalCPUCount = HardwareBridge.sysctlInt("hw.logicalcpu") ?? ProcessInfo.processInfo.processorCount
+
+        let rawCPU = HardwareBridge.sysctlString("machdep.cpu.brand_string") ?? "Processor"
+        let (shortCPU, chipCode) = HardwareBridge.formatCPUName(rawCPU)
+        self.cpuFullName = rawCPU
+        self.cpuShortName = shortCPU
+        self.cpuChipCode = chipCode
+
+        let gpuInfo = HardwareBridge.detectPrimaryGPU()
+        self.gpuFullName = gpuInfo.fullName
+        self.gpuShortName = gpuInfo.shortName
+        self.gpuVRAMGB = gpuInfo.vramGB
+        self.gpuAcceleratorClass = gpuInfo.accelClass
+    }
+
+    private static func formatCPUName(_ raw: String) -> (short: String, chip: String) {
+        var s = raw
+            .replacingOccurrences(of: "(R)", with: "")
+            .replacingOccurrences(of: "(TM)", with: "")
+            .replacingOccurrences(of: "Core ", with: "")
+        // Strip leading "12th Gen ", "13th Gen ", "14th Gen ", etc.
+        if let range = s.range(of: #"^\d+(st|nd|rd|th)\s+Gen\s+"#, options: .regularExpression) {
+            s.removeSubrange(range)
+        }
+        // Strip trailing " @ 2.40GHz" or " CPU @ ..." or " with Radeon Graphics"
+        if let range = s.range(of: #"\s+(CPU\s+)?@.*$"#, options: .regularExpression) {
+            s.removeSubrange(range)
+        }
+        if let range = s.range(of: #"\s+w/\s+.*$|\s+with\s+.*$"#, options: .regularExpression) {
+            s.removeSubrange(range)
+        }
+        if let range = s.range(of: #"\s+\d+-Core\s+Processor$"#, options: .regularExpression) {
+            s.removeSubrange(range)
+        }
+        s = s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if s.isEmpty { s = "Processor" }
+
+        // Compact chip code for sidebar (e.g. "i5-12450HX", "i7-13650HX", "Ryzen 7 7840HS")
+        var chip = s
+            .replacingOccurrences(of: "Intel ", with: "")
+            .replacingOccurrences(of: "AMD ", with: "")
+            .trimmingCharacters(in: .whitespaces)
+        if chip.isEmpty { chip = s }
+        return (s, chip)
+    }
+
+    private static func formatGPUShortName(_ raw: String) -> String {
+        var s = raw
+            .replacingOccurrences(of: "NVIDIA GeForce ", with: "")
+            .replacingOccurrences(of: "NVIDIA ", with: "")
+            .replacingOccurrences(of: "AMD Radeon ", with: "Radeon ")
+            .replacingOccurrences(of: " Laptop GPU", with: "")
+            .replacingOccurrences(of: " Graphics", with: "")
+            .trimmingCharacters(in: .whitespaces)
+        if s.isEmpty { s = raw }
+        return s
+    }
+
+    private static func detectPrimaryGPU() -> (fullName: String, shortName: String, vramGB: Int?, accelClass: String) {
+        var bestModel: String?
+        var bestVRAMMB: Int?
+        var bestAccelClass = "IOAccelerator"
+
+        // 1. Scan IOAccelerator services to get active accelerator class (NVAccel, AMDRadeon*, Intel*, etc.)
+        var accIter: io_iterator_t = 0
+        if IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &accIter) == kIOReturnSuccess {
+            defer { IOObjectRelease(accIter) }
+            while case let svc = IOIteratorNext(accIter), svc != 0 {
+                defer { IOObjectRelease(svc) }
+                var clsBuf = [CChar](repeating: 0, count: 128)
+                if IOObjectGetClass(svc, &clsBuf) == kIOReturnSuccess {
+                    let cls = String(cString: clsBuf)
+                    if bestAccelClass == "IOAccelerator" || cls.contains("NV") || cls.contains("AMD") {
+                        bestAccelClass = cls
+                    }
+                }
+            }
+        }
+
+        // 2. Scan IOPCIDevice entries for discrete/integrated display adapters ("VRAM,totalMB" or "model")
+        var pciIter: io_iterator_t = 0
+        if IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOPCIDevice"), &pciIter) == kIOReturnSuccess {
+            defer { IOObjectRelease(pciIter) }
+            while case let dev = IOIteratorNext(pciIter), dev != 0 {
+                defer { IOObjectRelease(dev) }
+                let vramProp = IORegistryEntryCreateCFProperty(dev, "VRAM,totalMB" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+                let classProp = IORegistryEntryCreateCFProperty(dev, "class-code" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Data
+                let isDisplayClass: Bool = {
+                    guard let d = classProp, d.count >= 3 else { return false }
+                    // PCI base class 0x03 = Display Controller (little-endian byte 2)
+                    return d[2] == 0x03
+                }()
+                guard vramProp != nil || isDisplayClass else { continue }
+
+                let modelProp = IORegistryEntryCreateCFProperty(dev, "model" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+                var modelStr: String?
+                if let s = modelProp as? String {
+                    modelStr = s.trimmingCharacters(in: .controlCharacters.union(.whitespaces))
+                } else if let d = modelProp as? Data {
+                    modelStr = String(bytes: d, encoding: .utf8)?.trimmingCharacters(in: CharacterSet(charactersIn: "\0").union(.whitespaces))
+                }
+
+                var vramMB: Int?
+                if let n = vramProp as? NSNumber {
+                    vramMB = n.intValue
+                } else if let d = vramProp as? Data, d.count >= 4 {
+                    vramMB = Int(d.withUnsafeBytes { $0.load(as: UInt32.self) })
+                }
+
+                if let m = modelStr, !m.isEmpty {
+                    // Prefer discrete GPU (larger VRAM or NVIDIA/AMD) over iGPU when both exist
+                    let curScore = (vramMB ?? 0) + (m.contains("NVIDIA") || m.contains("RTX") || m.contains("Radeon") ? 100000 : 0)
+                    let prevScore = (bestVRAMMB ?? 0) + ((bestModel?.contains("NVIDIA") == true || bestModel?.contains("RTX") == true || bestModel?.contains("Radeon") == true) ? 100000 : 0)
+                    if bestModel == nil || curScore > prevScore {
+                        bestModel = m
+                        bestVRAMMB = vramMB
+                    }
+                }
+            }
+        }
+
+        // 3. Fallback to Metal default GPU name if PCI scan didn't find model string
+        if bestModel == nil, let mtl = MTLCreateSystemDefaultDevice() {
+            bestModel = mtl.name
+        }
+
+        let full = bestModel ?? "GPU"
+        let short = formatGPUShortName(full)
+        let gb: Int? = bestVRAMMB.flatMap { mb in
+            guard mb >= 512 else { return nil }
+            return max(1, Int((Double(mb) / 1024.0).rounded()))
+        }
+        return (full, short, gb, bestAccelClass)
     }
 
     // MARK: IORegistry Helpers
@@ -581,19 +754,21 @@ final class HardwareBridge {
         let coreTemps = coreKeys.compactMap { smc.readValue($0) }.filter { $0 > 1.0 && $0 < 120.0 }
         let cpuWatts = smc.readValue("PC0R") ?? smc.readValue("PCPC")
 
-        // 2. IntelSpeedShiftEPP
+        // 2. IntelSpeedShiftEPP (optional — fallback to sysctl hw.logicalcpu on non-EPP systems)
         let eppProps = readServiceProperties("IntelSpeedShiftEPP")
         let eppVersion = eppProps?["Version"] as? String
-        let pThreads = (eppProps?["PThreads"] as? NSNumber)?.intValue ?? 8
-        let eThreads = (eppProps?["EThreads"] as? NSNumber)?.intValue ?? 4
+        let hasHybrid = (eppProps?["HybridCPU"] as? Bool) ?? false
+        let pThreads = (eppProps?["PThreads"] as? NSNumber)?.intValue ?? logicalCPUCount
+        let eThreads = (eppProps?["EThreads"] as? NSNumber)?.intValue ?? 0
         let eppTargetP = (eppProps?["TargetPEPP"] as? NSNumber)?.intValue
         let eppTargetE = (eppProps?["TargetEEPP"] as? NSNumber)?.intValue
         let eppPowerSource = eppProps?["PowerSource"] as? String
         let eppActiveThreads = (eppProps?["EPBActiveThreads"] as? NSNumber)?.intValue
         let eppDrift = (eppProps?["DriftCorrections"] as? NSNumber)?.intValue
 
-        // 3. NVIDIA RTX 4050 (NVAccel + NVRM + sysctl TGP)
-        let perfStats = readSingleProperty("NVAccel", key: "PerformanceStatistics") as? [String: Any]
+        // 3. Multi-Vendor GPU Telemetry (NVAccel / AMDRadeon / Intel via IOAccelerator + optional NVRM / TGP)
+        let perfStats = (readSingleProperty("NVAccel", key: "PerformanceStatistics") as? [String: Any])
+            ?? (readSingleProperty("IOAccelerator", key: "PerformanceStatistics") as? [String: Any])
         let gpuTemp: Double? = {
             if let n = perfStats?["Temperature(C)"] as? NSNumber {
                 let v = n.doubleValue
@@ -718,6 +893,17 @@ final class HardwareBridge {
         let boostRange = parseRange("CPUBoostPower")
         let driverBundle = (vpcProps?["CFBundleIdentifierKernel"] as? String)
             ?? (vpcProps?["CFBundleIdentifier"] as? String)
+        let fwMachine = (vpcProps?["FirmwareMachineType"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let fwFamily = (vpcProps?["FirmwareBIOSFamily"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let machineName: String = {
+            if !fwFamily.isEmpty && !fwMachine.isEmpty {
+                return "Lenovo \(fwFamily) (\(fwMachine))"
+            }
+            if !fwMachine.isEmpty {
+                return "Lenovo (\(fwMachine))"
+            }
+            return vpcConnected ? "Lenovo (\(modelID))" : modelID
+        }()
 
         var features: [FeatureCapability] = []
         if let fdict = vpcProps?["FeatureStatus"] as? [String: [String: Any]] {
@@ -810,6 +996,16 @@ final class HardwareBridge {
             displayBrightness: disp.brightness,
             canChangeBrightness: disp.canChange,
             modelIdentifier: modelID,
+            machineDisplayName: machineName,
+            cpuFullName: cpuFullName,
+            cpuShortName: cpuShortName,
+            cpuChipCode: cpuChipCode,
+            logicalCPUCount: logicalCPUCount,
+            hasHybridTopology: hasHybrid,
+            gpuFullName: gpuFullName,
+            gpuShortName: gpuShortName,
+            gpuVRAMGB: gpuVRAMGB,
+            gpuAcceleratorClass: gpuAcceleratorClass,
             osVersionString: osVersion,
             uptimeSeconds: ProcessInfo.processInfo.systemUptime
         )

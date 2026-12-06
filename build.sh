@@ -22,6 +22,7 @@ swiftc \
     -framework SwiftUI \
     -framework IOKit \
     -framework CoreGraphics \
+    -framework Metal \
     -framework Combine \
     "$ROOT/Sources/HardwareBridge.swift" \
     "$ROOT/Sources/Localization.swift" \

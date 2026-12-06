@@ -320,9 +320,10 @@ struct LOQVantageMainView: View {
                         Text("LOQ Vantage")
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(.primary)
-                        Text("15IAX9 · RTX 4050")
+                        Text("\(snap.cpuChipCode) · \(snap.gpuShortName)")
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 14)
@@ -433,9 +434,10 @@ struct LOQVantageMainView: View {
                 Text(l.tabTitle(selectedTab))
                     .font(.system(size: 21, weight: .semibold))
                     .foregroundStyle(.primary)
-                Text("Intel i5-12450HX · RTX 4050 6 GB · \(snap.displayWidth)×\(snap.displayHeight) @ \(Int(snap.displayRefreshHz.rounded())) Hz")
+                Text("\(snap.cpuShortName) · \(snap.gpuDisplayLabel) · \(snap.resolutionLabel)")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
             Spacer()
             Button {
@@ -793,7 +795,9 @@ struct LOQVantageMainView: View {
                     )
 
                     HStack {
-                        Text("\(l.t("Load", "Tải")) \(snap.pThreadCount)P+\(snap.eThreadCount)E")
+                        Text(snap.hasHybridTopology
+                             ? "\(l.t("Load", "Tải")) \(snap.pThreadCount)P+\(snap.eThreadCount)E"
+                             : "\(snap.logicalCPUCount) \(l.t("threads", "luồng"))")
                         Spacer()
                         if let p1 = snap.cpuSustainedPowerW, let p2 = snap.cpuBoostPowerW {
                             Text("PL \(p1)/\(p2)W")
@@ -811,11 +815,12 @@ struct LOQVantageMainView: View {
             SurfaceCard(padding: 15, cornerRadius: 14) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("RTX 4050")
+                        Text(snap.gpuShortName)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         Spacer()
-                        Text(snap.tgpEnabled == 1 ? l.t("TGP Active", "TGP Bật") : "dGPU")
+                        Text(snap.tgpEnabled == 1 ? l.t("TGP Active", "TGP Bật") : (snap.gpuVRAMGB.map { "\($0) GB" } ?? "GPU"))
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(.secondary)
                     }
@@ -1033,7 +1038,7 @@ struct LOQVantageMainView: View {
                 )
                 MinimalSparklineCard(
                     title: l.t("GPU Temperature", "Nhiệt độ GPU"),
-                    subtitle: "RTX 4050 · NVAccel",
+                    subtitle: "\(snap.gpuShortName) · \(snap.gpuAcceleratorClass)",
                     unit: "°C",
                     values: store.gpuTempHistory,
                     minBound: 25,
@@ -1056,7 +1061,7 @@ struct LOQVantageMainView: View {
                 )
                 MinimalSparklineCard(
                     title: l.t("GPU Core Load", "Mức tải nhân GPU"),
-                    subtitle: "Ada Lovelace AD107",
+                    subtitle: snap.gpuFullName,
                     unit: "%",
                     values: store.gpuLoadHistory,
                     minBound: 0,
@@ -1069,8 +1074,13 @@ struct LOQVantageMainView: View {
             // 12-Thread P/E Hybrid Bars
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    sectionTitle(l.t("CPU Threads (\(snap.pThreadCount) P-Core · \(snap.eThreadCount) E-Core)",
-                                     "Các luồng CPU (\(snap.pThreadCount) nhân P · \(snap.eThreadCount) nhân E)"))
+                    sectionTitle(
+                        snap.hasHybridTopology
+                        ? l.t("CPU Threads (\(snap.pThreadCount) P-Core · \(snap.eThreadCount) E-Core)",
+                              "Các luồng CPU (\(snap.pThreadCount) nhân P · \(snap.eThreadCount) nhân E)")
+                        : l.t("CPU Threads (\(snap.logicalCPUCount) Logical)",
+                              "Các luồng CPU (\(snap.logicalCPUCount) luồng)")
+                    )
                     Spacer()
                     if let v = snap.eppVersion {
                         Text("SpeedShift EPP \(v) · P:\(snap.eppTargetP ?? 0) E:\(snap.eppTargetE ?? 0)")
@@ -1094,7 +1104,9 @@ struct LOQVantageMainView: View {
                                             .frame(height: max(3, CGFloat(load / 100.0) * 60))
                                             .animation(.easeOut(duration: 0.3), value: load)
                                     }
-                                    Text(isP ? "P\(idx)" : "E\(idx - snap.pThreadCount)")
+                                    Text(snap.hasHybridTopology
+                                         ? (isP ? "P\(idx)" : "E\(idx - snap.pThreadCount)")
+                                         : "C\(idx)")
                                         .font(.system(size: 9.5, design: .monospaced))
                                         .foregroundStyle(.secondary)
                                 }
@@ -1175,19 +1187,19 @@ struct LOQVantageMainView: View {
                             .padding(.horizontal, 14)
                             .padding(.vertical, 11)
                         hairline
-                        kvListRow(l.t("Model", "Dòng máy"), "Lenovo LOQ 15IAX9 (83GS)")
+                        kvListRow(l.t("Model", "Dòng máy"), snap.machineDisplayName)
                         hairline
-                        kvListRow("SMBIOS", snap.modelIdentifier)
+                        kvListRow("CPU", snap.cpuShortName)
                         hairline
-                        kvListRow(l.t("Display", "Màn hình"), "\(snap.displayWidth)×\(snap.displayHeight) @ \(Int(snap.displayRefreshHz.rounded())) Hz")
+                        kvListRow("GPU", snap.gpuDisplayLabel)
+                        hairline
+                        kvListRow(l.t("Display", "Màn hình"), snap.resolutionLabel)
                         hairline
                         kvListRow("SMC Kext", snap.ideaVPCDriverBundle ?? (snap.ideaVPCConnected ? "Connected" : "Offline"))
                         hairline
                         kvListRow("CPU Power WMI", snap.cpuPowerAccessEnabled ? l.t("Enabled (-reycpupower)", "Đã bật (-reycpupower)") : l.t("Off", "Đang tắt"))
                         hairline
-                        kvListRow("NVRM", snap.nvrmVersion.map { "HighDelay v\($0)" } ?? "Offline")
-                        hairline
-                        kvListRow("SpeedShiftEPP", snap.eppVersion.map { "v\($0)" } ?? "Offline")
+                        kvListRow("GPU Driver", snap.nvrmVersion.map { "NVRM v\($0)" } ?? snap.gpuAcceleratorClass)
                         hairline
                         kvListRow(l.t("Uptime", "Thời gian hoạt động"), formatUptime(snap.uptimeSeconds))
                     }
